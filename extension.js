@@ -143,6 +143,13 @@ function moveAppCoordinates(app, x, y, w, h) {
  */
 function moveApp(app, loc) {
     _log(`moveApp) ${JSON.stringify(loc)}`);
+    const previousTile = app.wintile ? {
+        col: app.wintile.col,
+        row: app.wintile.row,
+        width: app.wintile.width,
+        height: app.wintile.height,
+    } : null;
+
     var monitor = null;
     var monitorIndex = null;
     if (loc.mouse)
@@ -200,7 +207,8 @@ function moveApp(app, loc) {
     let window = app.get_frame_rect();
     let leftShift = window.width - w + config.gap;
     let upShift = window.height - h + config.gap;
-    if (leftShift && loc.col === colCount - 1) {
+    const shrinkMovingRight = previousTile && loc.col > previousTile.col && loc.width < previousTile.width;
+    if (leftShift && loc.col === colCount - 1 && !shrinkMovingRight) {
         _log(`moveApp) window wider than anticipated. Shift left by ${leftShift} px`);
         x -= leftShift;
         w = window.width;
