@@ -142,7 +142,9 @@ function moveAppCoordinates(app, x, y, w, h) {
  * @param {object} loc = { col, row, width, height }
  */
 function moveApp(app, loc) {
-    _log(`moveApp) ${JSON.stringify(loc)}`);
+    _log(`moveApp) loc: ${JSON.stringify(loc)}, previousTile: ${JSON.stringify(previousTile)}`);
+    let windowBefore = app.get_frame_rect();
+    _log(`moveApp) frame BEFORE resize: ${JSON.stringify(windowBefore)}`);
     const previousTile = app.wintile ? {
         col: app.wintile.col,
         row: app.wintile.row,
@@ -205,9 +207,12 @@ function moveApp(app, loc) {
     app.wintile.width = loc.width;
     app.wintile.height = loc.height;
     let window = app.get_frame_rect();
+    _log(`moveApp) frame AFTER resize (pre-correction): ${JSON.stringify(window)}`);
+    _log(`moveApp) target w=${w}, window.width=${window.width}, leftShift=${window.width - w + config.gap}`);
     let leftShift = window.width - w + config.gap;
     let upShift = window.height - h + config.gap;
     const shrinkMovingRight = previousTile && loc.col > previousTile.col && loc.width < previousTile.width;
+    _log(`moveApp) shrinkMovingRight=${shrinkMovingRight}, col=${loc.col} vs colCount-1=${colCount - 1}`);
     if (leftShift && loc.col === colCount - 1 && !shrinkMovingRight) {
         _log(`moveApp) window wider than anticipated. Shift left by ${leftShift} px`);
         x -= leftShift;
@@ -218,10 +223,12 @@ function moveApp(app, loc) {
         y -= upShift;
         h = window.height;
     }
-    if (upShift || leftShift)
+    if (upShift || leftShift) {
+        _log(`moveApp) applying correction: (${x},${y}) size (${w},${h})`);
         moveAppCoordinates(app, x, y, w, h);
-
+    }
     const coords = app.get_frame_rect() || getDefaultFloatingRectangle(app);
+    _log(`moveApp) final frame: ${JSON.stringify(coords)}`);
     app.wintile.curFrame = {'x': coords.x, 'y': coords.y, 'width': coords.width, 'height': coords.height}
 
     _log(`moveApp) window.x: ${window.x} window.y: ${window.y} window.width: ${window.width} window.height: ${window.height}`);
