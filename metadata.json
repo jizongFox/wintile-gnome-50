@@ -4,11 +4,7 @@
   "name": "WinTile",
   "settings-schema": "org.gnome.shell.extensions.wintile",
   "shell-version": [
-    "45",
-    "46",
-    "47",
-    "48",
-    "49"
+    "50"
   ],
   "url": "https://nowsci.com/wintile/",
   "uuid": "wintile@nowsci.com",

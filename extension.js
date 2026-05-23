@@ -9,16 +9,15 @@ import GLib from 'gi://GLib';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
-import {PACKAGE_VERSION} from 'resource:///org/gnome/shell/misc/config.js';
 import KeyBindingsManager from './keybindings.js';
-const SHELL_VERSION = parseFloat(PACKAGE_VERSION);
 
-let onWindowGrabBegin, onWindowGrabEnd;
-let requestMoveTimer, checkForMoveTimer, windowGrabBeginTimer, windowGrabEndTimer, checkIfNearGridTimer, keyManagerTimer;
+let onWindowGrabBegin = 0, onWindowGrabEnd = 0;
+let requestMoveTimer = 0, checkForMoveTimer = 0, windowGrabBeginTimer = 0, windowGrabEndTimer = 0, checkIfNearGridTimer = 0, keyManagerTimer = 0;
 let preview;
 let windowMoving = false;
 let dragStart = null;
 let gsettings;
+let gsettingsChangedId = 0;
 
 let settingsStorage = {
     desktopSettings: null,
@@ -85,6 +84,15 @@ var oldbindings = {
     toggle_tiled_left: [],
     toggle_tiled_right: [],
 };
+
+/**
+ * @param {number} timerId source id returned by GLib.timeout_add
+ */
+function removeTimer(timerId) {
+    if (timerId)
+        GLib.source_remove(timerId);
+    return 0;
+}
 
 // Minimize app if config allows
 /**
@@ -217,7 +225,7 @@ function moveApp(app, loc) {
  */
 function unMaximizeIfMaximized(app) {
     if (app.maximized_horizontally || app.maximized_vertically)
-        app.unmaximize(Meta.MaximizeFlags.BOTH);
+        app.unmaximize();
 }
 
 /**
@@ -604,7 +612,9 @@ function sendMove(direction, ctrlPressed = false) {
  */
 function requestMove(direction, ctrlPressed = false) {
     requestMoveTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+        requestMoveTimer = 0;
         sendMove(direction, ctrlPressed);
+        return GLib.SOURCE_REMOVE;
     });
 }
 
@@ -619,11 +629,13 @@ function checkForMove(x, y, app) {
     if (!windowMoving)
         return;
     checkForMoveTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 10, () => {
+        checkForMoveTimer = 0;
         let [xAfter, yAfter] = global.get_pointer();
         if (x !== xAfter || y !== yAfter)
             restoreApp(app, false);
         else
             checkForMove(x, y, app);
+        return GLib.SOURCE_REMOVE;
     });
 }
 
@@ -658,7 +670,10 @@ function windowGrabBegin(metaWindow, metaGrabOp) {
     if (isResize(metaGrabOp))
         return false;
 
-    var app = global.display.focus_window;
+    var app = metaWindow || global.display.focus_window;
+    if (!app)
+        return false;
+
     let window = app.get_frame_rect();
     _log(`windowGrabBegin) mouse - mouseX:${mouseX} mouseY:${mouseY}`);
     _log(`windowGrabBegin) window - x:${window.x} y:${window.y} w:${window.width} h:${window.height}`);
@@ -674,7 +689,9 @@ function windowGrabBegin(metaWindow, metaGrabOp) {
         if (metaWindow.resizeable && config.preview.enabled) {
             app.origFrameRect = app.get_frame_rect();
             windowGrabBeginTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, config.preview.delay, () => {
+                windowGrabBeginTimer = 0;
                 checkIfNearGrid(app);
+                return GLib.SOURCE_REMOVE;
             });
         }
     }
@@ -691,7 +708,12 @@ function windowGrabEnd(metaWindow, metaGrabOp) {
         windowMoving = false;
         if (metaWindow.resizeable && config.preview.enabled) {
             if (preview.visible) {
-                const app = global.display.focus_window;
+                const app = metaWindow || global.display.focus_window;
+                if (!app) {
+                    hidePreview();
+                    return;
+                }
+
                 if (!app.wintile)
                     initApp(app);
 
@@ -706,9 +728,11 @@ function windowGrabEnd(metaWindow, metaGrabOp) {
                 hidePreview();
             } else {
                 windowGrabEndTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 500, () => {
+                    windowGrabEndTimer = 0;
                     const app = global.display.focus_window;
-                    if (app.maximized_horizontally && app.maximized_vertically)
+                    if (app && app.maximized_horizontally && app.maximized_vertically)
                         initApp(app, true);
+                    return GLib.SOURCE_REMOVE;
                 });
             }
         }
@@ -1027,7 +1051,9 @@ function checkIfNearGrid(app) {
         hidePreview();
 
     checkIfNearGridTimer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, config.preview.delay, () => {
+        checkIfNearGridTimer = 0;
         checkIfNearGrid(app);
+        return GLib.SOURCE_REMOVE;
     });
 }
 
@@ -1150,13 +1176,15 @@ export default class WintileExtension extends Extension {
             keyManager.add('<Super>down', () => {
                 requestMove('down');
             });
+            keyManagerTimer = 0;
+            return GLib.SOURCE_REMOVE;
         });
 
-        onWindowGrabBegin = global.display.connect('grab-op-begin', (metaDisplay, metaScreen, metaWindow, _metaGrabOp, _gpointer) => {
-            windowGrabBegin(metaScreen, metaWindow);
+        onWindowGrabBegin = global.display.connect('grab-op-begin', (_display, metaWindow, metaGrabOp) => {
+            windowGrabBegin(metaWindow, metaGrabOp);
         });
-        onWindowGrabEnd = global.display.connect('grab-op-end', (metaDisplay, metaScreen, metaWindow, _metaGrabOp, _gpointer) => {
-            windowGrabEnd(metaScreen, metaWindow);
+        onWindowGrabEnd = global.display.connect('grab-op-end', (_display, metaWindow, metaGrabOp) => {
+            windowGrabEnd(metaWindow, metaGrabOp);
         });
 
         // Create a new gsettings object
@@ -1164,10 +1192,7 @@ export default class WintileExtension extends Extension {
             style_class: 'tile-preview',
             visible: false,
         });
-        if (SHELL_VERSION < 46.0)
-            Main.uiGroup.add_actor(preview);
-        else
-            Main.uiGroup.add_child(preview);
+        Main.uiGroup.add_child(preview);
 
 
         gsettings = this.getSettings();
@@ -1175,7 +1200,7 @@ export default class WintileExtension extends Extension {
         updateSettings();
 
         // Watch the gsettings for changes
-        gsettings.connect('changed', updateSettings.bind());
+        gsettingsChangedId = gsettings.connect('changed', updateSettings.bind());
     }
 
     /**
@@ -1183,9 +1208,10 @@ export default class WintileExtension extends Extension {
      */
     disable() {
         _log('disable) Keymanager is being removed');
-        keyManager.removeAll();
-        keyManager.destroy();
-        keyManager = null;
+        if (keyManager) {
+            keyManager.destroy();
+            keyManager = null;
+        }
         try {
             settingsStorage.shellSettings.reset('edge-tiling');
             settingsStorage.shellSettings = null;
@@ -1209,19 +1235,25 @@ export default class WintileExtension extends Extension {
         } catch (error) {
             _log('disable) org.gnome.shell.extensions.tiling-assistant does not exist');
         }
-        global.display.disconnect(onWindowGrabBegin);
-        global.display.disconnect(onWindowGrabEnd);
-        onWindowGrabBegin = null;
-        onWindowGrabEnd = null;
-        GLib.source_remove(requestMoveTimer);
-        GLib.source_remove(checkForMoveTimer);
-        GLib.source_remove(windowGrabBeginTimer);
-        GLib.source_remove(windowGrabEndTimer);
-        GLib.source_remove(checkIfNearGridTimer);
-        GLib.source_remove(keyManagerTimer);
+        if (onWindowGrabBegin)
+            global.display.disconnect(onWindowGrabBegin);
+        if (onWindowGrabEnd)
+            global.display.disconnect(onWindowGrabEnd);
+        onWindowGrabBegin = 0;
+        onWindowGrabEnd = 0;
+        requestMoveTimer = removeTimer(requestMoveTimer);
+        checkForMoveTimer = removeTimer(checkForMoveTimer);
+        windowGrabBeginTimer = removeTimer(windowGrabBeginTimer);
+        windowGrabEndTimer = removeTimer(windowGrabEndTimer);
+        checkIfNearGridTimer = removeTimer(checkIfNearGridTimer);
+        keyManagerTimer = removeTimer(keyManagerTimer);
+        if (gsettings && gsettingsChangedId)
+            gsettings.disconnect(gsettingsChangedId);
+        gsettingsChangedId = 0;
         gsettings = null;
+        if (preview)
+            preview.destroy();
         preview = null;
         dragStart = null;
     }
 }
-

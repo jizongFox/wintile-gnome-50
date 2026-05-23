@@ -3,11 +3,13 @@
 
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
+import Adw from 'gi://Adw';
 import {ExtensionPreferences} from 'resource:///org/gnome/Shell/Extensions/js/extensions/prefs.js';
 
 
 export default class WinTileExtensionPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
+        Adw.init();
 
         let builder = Gtk.Builder.new();
 
@@ -70,4 +72,3 @@ export default class WinTileExtensionPreferences extends ExtensionPreferences {
 
     }
 }
-
