@@ -142,15 +142,15 @@ function moveAppCoordinates(app, x, y, w, h) {
  * @param {object} loc = { col, row, width, height }
  */
 function moveApp(app, loc) {
-    _log(`moveApp) loc: ${JSON.stringify(loc)}, previousTile: ${JSON.stringify(previousTile)}`);
-    let windowBefore = app.get_frame_rect();
-    _log(`moveApp) frame BEFORE resize: ${JSON.stringify(windowBefore)}`);
     const previousTile = app.wintile ? {
         col: app.wintile.col,
         row: app.wintile.row,
         width: app.wintile.width,
         height: app.wintile.height,
     } : null;
+    _log(`moveApp) loc: ${JSON.stringify(loc)}, previousTile: ${JSON.stringify(previousTile)}`);
+    let windowBefore = app.get_frame_rect();
+    _log(`moveApp) frame BEFORE resize: ${JSON.stringify(windowBefore)}`);
 
     var monitor = null;
     var monitorIndex = null;
